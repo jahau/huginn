@@ -25,6 +25,8 @@ module Agents
         * `payload_path` - JSONPath of the attribute in the POST body to be
           used as the Event payload.  Set to `$` to return the entire message.
           If `payload_path` points to an array, Events will be created for each element.
+          The value must be an object or an array of objects; otherwise the request is
+          rejected with status 422 and no Events are created.
         * `event_headers` - Comma-separated list of HTTP headers your agent will include in the payload.
         * `event_headers_key` - The key to use to store all the headers received
         * `verbs` - Comma-separated list of http verbs your agent will accept.
@@ -115,7 +117,13 @@ module Agents
         end
       end
 
-      [payload_for(params)].flatten.each do |payload|
+      payloads = [payload_for(params)].flatten
+      unless payloads.all?(Hash)
+        error "Ignored a web request: the value at payload_path is not an object or an array of objects"
+        return ["Payload must be an object or an array of objects", 422]
+      end
+
+      payloads.each do |payload|
         create_event(payload: payload.merge(event_headers_payload(headers)))
       end
 
