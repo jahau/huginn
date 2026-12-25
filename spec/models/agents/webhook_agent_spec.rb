@@ -73,6 +73,39 @@ describe Agents::WebhookAgent do
       expect(Event.last.payload).to eq({"name"=>"jon", "X-HTTP-HEADERS"=>{"Accept"=>"application/xml", "X-Hello-World"=>"Hello Huginn"}})
     end
 
+    context 'when payload_path does not point to an object or an array of objects' do
+      def webpayload_with(value)
+        ActionDispatch::Request.new({
+            'action_dispatch.request.request_parameters' => { 'some_key' => value },
+            'action_dispatch.request.path_parameters' => { secret: 'foobar' },
+            'REQUEST_METHOD' => "POST"
+          })
+      end
+
+      [
+        ['an array of scalars', [1, 'two', nil]],
+        ['a string', 'text'],
+        ['an array that mixes objects and scalars', [{ 'name' => 'bob' }, 2]],
+      ].each do |description, value|
+        it "rejects #{description} without creating events" do
+          out = nil
+          expect {
+            out = agent.receive_web_request(webpayload_with(value))
+          }.not_to change { Event.count }
+          expect(out).to eq(['Payload must be an object or an array of objects', 422])
+          expect(agent.logs.last.message).to match(/not an object or an array of objects/)
+        end
+      end
+
+      it 'still creates an event with an empty payload when payload_path matches nothing' do
+        agent.options['payload_path'] = '$.missing_key'
+        expect {
+          expect(agent.receive_web_request(webpayload_with('ignored'))).to eq(['Event Created', 201])
+        }.to change { Event.count }.by(1)
+        expect(Event.last.payload).to eq({})
+      end
+    end
+
     it 'should not create event if secrets do not match' do
       webpayload = ActionDispatch::Request.new({
           'action_dispatch.request.request_parameters' => { 'some_key' => payload },
